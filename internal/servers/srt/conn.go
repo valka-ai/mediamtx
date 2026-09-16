@@ -270,11 +270,12 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 	defer releaseClaim()
 
 	res2, err := c.pathManager.AddPublisher(defs.PathAddPublisherReq{
-		Author:        c,
-		Desc:          &description.Session{Medias: medias},
-		UseRTPPackets: false,
-		ReplaceNTP:    true,
-		ConfToCompare: res1.Conf,
+		Author:                   c,
+		Desc:                     &description.Session{Medias: medias},
+		UseRTPPackets:            false,
+		ReplaceNTP:               true,
+		ConfToCompare:            res1.Conf,
+		ExpectedConfigGeneration: res1.ConfigGeneration,
 		AccessRequest: defs.PathAccessRequest{
 			Name:     streamID.path,
 			Query:    streamID.query,

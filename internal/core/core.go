@@ -1295,6 +1295,8 @@ func (p *Core) closeResources(newConf *conf.Conf) error {
 		newConf.SRT != p.conf.SRT ||
 		newConf.SRTAddress != p.conf.SRTAddress ||
 		newConf.SRTMinLatency != p.conf.SRTMinLatency ||
+		newConf.PublisherClaimHTTPAddress != p.conf.PublisherClaimHTTPAddress ||
+		newConf.PublisherClaimTimeout != p.conf.PublisherClaimTimeout ||
 		newConf.RTSPAddress != p.conf.RTSPAddress ||
 		newConf.ReadTimeout != p.conf.ReadTimeout ||
 		newConf.WriteTimeout != p.conf.WriteTimeout ||

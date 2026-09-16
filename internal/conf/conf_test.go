@@ -66,6 +66,8 @@ func createTempFile(t *testing.T, byts []byte) string {
 }
 
 func TestConfFromFile(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	t.Run("explicit path config", func(t *testing.T) {
 		tmpf := createTempFile(t, []byte("logLevel: debug\n"+
 			"paths:\n"+
@@ -228,6 +230,8 @@ func TestConfFromFile(t *testing.T) {
 }
 
 func TestConfFromFileAndEnv(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	// global parameter
 	t.Setenv("RTSP_PROTOCOLS", "tcp")
 
@@ -259,6 +263,8 @@ func TestConfFromFileAndEnv(t *testing.T) {
 }
 
 func TestConfFromEnv(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	t.Run("path source", func(t *testing.T) {
 		t.Setenv("MTX_PATHS_CAM1_SOURCE", "rtsp://testing")
 
@@ -317,6 +323,8 @@ func TestConfFromEnv(t *testing.T) {
 }
 
 func TestConfEncryption(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	key := "testing123testin"
 	plaintext := "paths:\n" +
 		"  path1:\n" +
@@ -350,6 +358,8 @@ func TestConfEncryption(t *testing.T) {
 }
 
 func TestConfDeprecatedAuth(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	tmpf := createTempFile(t, []byte(
 		"paths:\n"+
 			"  cam:\n"+
@@ -419,6 +429,8 @@ func TestConfDeprecatedAuthWithEnvUser(t *testing.T) {
 }
 
 func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	legacy := "paths:\n" +
 		"  cam:\n" +
 		"    readUser: myuser\n" +
@@ -448,6 +460,8 @@ func TestConfDeprecatedAuthWithExplicitDefaults(t *testing.T) {
 }
 
 func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	tmpf := createTempFile(t, []byte(
 		"webrtcICEServers:\n"+
 			"- \"turn:myuser:mypass:[2001:db8::1]:3478?transport=tcp\"\n"))
@@ -464,6 +478,8 @@ func TestConfDeprecatedWebRTCICEServersIPv6(t *testing.T) {
 }
 
 func TestConfErrors(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	for _, ca := range []struct {
 		name string
 		cfg  string
@@ -1141,6 +1157,8 @@ func TestConfErrors(t *testing.T) {
 }
 
 func TestDeprecatedAvailabilityHooks(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	tmpf := createTempFile(t, []byte("paths:\n"+
 		"  mypath:\n"+
 		"    runOnReady: command1\n"+
@@ -1160,6 +1178,8 @@ func TestDeprecatedAvailabilityHooks(t *testing.T) {
 }
 
 func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	tmpf := createTempFile(t, []byte("ABCDEFGHI"))
 
 	tmpConf := createTempFile(t, []byte("paths:\n"+
@@ -1172,6 +1192,8 @@ func TestAlwaysAvailableFileErrorMagicBytes(t *testing.T) {
 }
 
 func TestDefaultConfFile(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	func() {
 		conf1, confPath1, err := conf.Load("../../mediamtx.yml", nil, nil)
 		require.NoError(t, err)
@@ -1202,6 +1224,8 @@ func TestDefaultConfFile(t *testing.T) {
 }
 
 func TestClone(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	conf1, _, err := conf.Load("", nil, nil)
 	require.NoError(t, err)
 
@@ -1210,6 +1234,8 @@ func TestClone(t *testing.T) {
 }
 
 func TestConfDefaultsAreNotShared(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	conf1, _, err := conf.Load("", nil, nil)
 	require.NoError(t, err)
 
@@ -1226,6 +1252,8 @@ func TestConfDefaultsAreNotShared(t *testing.T) {
 }
 
 func TestConfAddDeprecatedWebRTCICEServersTwice(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	c1, _, err := conf.Load(createTempFile(t, []byte("paths:\n  test:\n")), nil, nil)
 	require.NoError(t, err)
 
@@ -1242,6 +1270,8 @@ func TestConfAddDeprecatedWebRTCICEServersTwice(t *testing.T) {
 }
 
 func TestConfAddDeprecatedCredentialsTwice(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	c1, _, err := conf.Load(createTempFile(t, []byte("paths:\n  test:\n")), nil, nil)
 	require.NoError(t, err)
 

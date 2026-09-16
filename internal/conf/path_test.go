@@ -65,6 +65,8 @@ func TestIsValidPathName(t *testing.T) {
 }
 
 func TestRecordPathTimeZoneWarning(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
 	for _, ca := range []struct {
 		name       string
 		record     string
