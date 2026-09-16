@@ -44,19 +44,21 @@ func srtCheckPassphrase(connReq srt.ConnRequest, passphrase string) error {
 }
 
 type conn struct {
-	parentCtx           context.Context
-	rtspAddress         string
-	readTimeout         conf.Duration
-	writeTimeout        conf.Duration
-	udpMaxPayloadSize   int
-	connReq             srt.ConnRequest
-	runOnConnect        string
-	runOnConnectRestart bool
-	runOnDisconnect     string
-	wg                  *sync.WaitGroup
-	externalCmdPool     *externalcmd.Pool
-	pathManager         serverPathManager
-	parent              *Server
+	parentCtx                 context.Context
+	rtspAddress               string
+	readTimeout               conf.Duration
+	writeTimeout              conf.Duration
+	udpMaxPayloadSize         int
+	connReq                   srt.ConnRequest
+	runOnConnect              string
+	runOnConnectRestart       bool
+	runOnDisconnect           string
+	publisherClaimHTTPAddress string
+	publisherClaimTimeout     conf.Duration
+	wg                        *sync.WaitGroup
+	externalCmdPool           *externalcmd.Pool
+	pathManager               serverPathManager
+	parent                    *Server
 
 	ctx       context.Context
 	ctxCancel func()
@@ -246,6 +248,26 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 	if err != nil {
 		return err
 	}
+
+	// Fleet-wide exclusivity. Asked here, on the per-connection goroutine, and
+	// deliberately NOT in the /auth callback: /auth runs inline on the path
+	// manager's single goroutine, and it fires before Accept() and unboundedly
+	// before this point, so a claim taken there would be held by connections
+	// that never become a source. errGroupCtx, not c.ctx: it is also cancelled
+	// when the connection's credentials expire, so a claim is never awaited on
+	// behalf of a connection that is already being torn down.
+	releaseClaim, err := claimPublisher(
+		errGroupCtx,
+		c.publisherClaimHTTPAddress,
+		c.publisherClaimTimeout,
+		streamID.path,
+		streamID.query,
+		c.uuid.String(),
+	)
+	if err != nil {
+		return err
+	}
+	defer releaseClaim()
 
 	res2, err := c.pathManager.AddPublisher(defs.PathAddPublisherReq{
 		Author:        c,
