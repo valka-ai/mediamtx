@@ -166,8 +166,15 @@ func srtURLParam(s string, name string) (string, bool) {
 func redactPath(p *Path) {
 	p.Source = redactURL(p.Source)
 
-	p.SRTReadPassphrase = redactSecretString(p.SRTReadPassphrase)
-	p.SRTPublishPassphrase = redactSecretString(p.SRTPublishPassphrase)
+	// THIS IS A FORK. srtReadPassphrase and srtPublishPassphrase are
+	// deliberately NOT redacted. The origin controller that writes this
+	// instance's config (valka-ai/ingest-management, origin/adapters.py)
+	// proves MediaMTX parsed each write by hashing the passphrases
+	// /v3/config/paths/list echoes back; redacted, no write could ever be
+	// confirmed and every path change would stall short of CONFIG_OBSERVED.
+	// The Control API there listens on loopback only, and v1.21.0 echoed both
+	// in full, so this keeps the exposure exactly where it was. Every other
+	// secret stays redacted.
 	p.WHEPBearerToken = redactSecretString(p.WHEPBearerToken)
 
 	for i := range p.Forward {

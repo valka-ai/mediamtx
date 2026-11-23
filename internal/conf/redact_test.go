@@ -100,8 +100,10 @@ func TestRedactSecrets(t *testing.T) {
 	require.Equal(t, "<redacted>", c2.PathDefaults.WHEPBearerToken)
 
 	cam := c2.Paths["cam"]
-	require.Equal(t, "<redacted>", cam.SRTReadPassphrase)
-	require.Equal(t, "<redacted>", cam.SRTPublishPassphrase)
+	// Fork: echoed in full, because the origin's config readback hashes them
+	// (see redactPath).
+	require.Equal(t, "readpassphrase", cam.SRTReadPassphrase)
+	require.Equal(t, "publishpassphrase", cam.SRTPublishPassphrase)
 	require.Equal(t, "<redacted>", cam.WHEPBearerToken)
 	require.Equal(t, "<redacted>", cam.Forward[0].WHIPBearerToken)
 
