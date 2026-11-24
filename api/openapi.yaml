@@ -1358,6 +1358,8 @@ components:
         sourceRedirect:
           type: string
           description: Redirect source
+        srtPublishMinLatency:
+          type: string
         srtPublishPassphrase:
           type: string
         srtReadPassphrase:

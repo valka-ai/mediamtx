@@ -76,13 +76,18 @@ func TestServerListenError(t *testing.T) {
 	}
 }
 
-type dummyPath struct{}
+type dummyPath struct {
+	pathConf *conf.Path
+}
 
 func (p *dummyPath) Name() string {
 	return "teststream"
 }
 
 func (p *dummyPath) SafeConf() *conf.Path {
+	if p.pathConf != nil {
+		return p.pathConf
+	}
 	return &conf.Path{}
 }
 
@@ -645,6 +650,171 @@ func TestServerRead(t *testing.T) {
 			},
 		},
 	}, list)
+}
+
+func TestServerPublishMinLatency(t *testing.T) {
+	// both clients request gosrt's default latency, 120ms.
+	for _, ca := range []struct {
+		name        string
+		minLatency  time.Duration
+		pathLatency time.Duration
+		publisher   uint64
+		reader      uint64
+	}{
+		{
+			name:        "path above server",
+			minLatency:  120 * time.Millisecond,
+			pathLatency: 500 * time.Millisecond,
+			publisher:   500,
+			reader:      120,
+		},
+		{
+			name:        "server above path",
+			minLatency:  300 * time.Millisecond,
+			pathLatency: 200 * time.Millisecond,
+			publisher:   300,
+			reader:      300,
+		},
+		{
+			name:        "path unset",
+			minLatency:  120 * time.Millisecond,
+			pathLatency: 0,
+			publisher:   120,
+			reader:      120,
+		},
+	} {
+		t.Run(ca.name, func(t *testing.T) {
+			pathConf := &conf.Path{SRTPublishMinLatency: conf.Duration(ca.pathLatency)}
+
+			readStrm := &stream.Stream{
+				OrigDesc:          &description.Session{Medias: []*description.Media{test.MediaH264}},
+				WriteQueueSize:    512,
+				RTPMaxPayloadSize: 1450,
+				Parent:            test.NilLogger,
+			}
+			err := readStrm.Initialize()
+			require.NoError(t, err)
+			defer readStrm.Close()
+
+			published := make(chan struct{})
+
+			pathManager := &test.PathManager{
+				FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+					return &defs.PathFindPathConfRes{
+						Conf:    pathConf,
+						AuthRes: &auth.Result{},
+					}, nil
+				},
+				AddPublisherImpl: func(req defs.PathAddPublisherReq) (*defs.PathAddPublisherRes, error) {
+					strm := &stream.Stream{
+						OrigDesc:          req.Desc,
+						WriteQueueSize:    512,
+						RTPMaxPayloadSize: 1450,
+						Parent:            test.NilLogger,
+					}
+					err2 := strm.Initialize()
+					require.NoError(t, err2)
+
+					subStream := &stream.SubStream{
+						Stream:        strm,
+						UseRTPPackets: false,
+					}
+					err2 = subStream.Initialize()
+					require.NoError(t, err2)
+
+					close(published)
+					return &defs.PathAddPublisherRes{Path: &dummyPath{pathConf: pathConf}, SubStream: subStream}, nil
+				},
+				AddReaderImpl: func(_ defs.PathAddReaderReq) (*defs.PathAddReaderRes, error) {
+					return &defs.PathAddReaderRes{
+						Path:    &dummyPath{pathConf: pathConf},
+						AuthRes: &auth.Result{},
+						Stream:  readStrm,
+					}, nil
+				},
+			}
+
+			s := &Server{
+				Address:           "127.0.0.1:8890",
+				MinLatency:        conf.Duration(ca.minLatency),
+				ReadTimeout:       conf.Duration(10 * time.Second),
+				WriteTimeout:      conf.Duration(10 * time.Second),
+				UDPMaxPayloadSize: 1472,
+				PathManager:       pathManager,
+				Parent:            test.NilLogger,
+			}
+			err = s.Initialize()
+			require.NoError(t, err)
+			defer s.Close()
+
+			srtConf := srt.DefaultConfig()
+			address, err := srtConf.UnmarshalURL("srt://127.0.0.1:8890?streamid=publish:teststream")
+			require.NoError(t, err)
+			err = srtConf.Validate()
+			require.NoError(t, err)
+
+			publisher, err := srt.Dial("srt", address, srtConf)
+			require.NoError(t, err)
+			defer publisher.Close()
+
+			track := &mpegts.Track{
+				Codec: &tscodecs.H264{},
+			}
+
+			bw := bufio.NewWriter(publisher)
+			w := &mpegts.Writer{W: bw, Tracks: []*mpegts.Track{track}}
+			err = w.Initialize()
+			require.NoError(t, err)
+
+			// the MPEG-TS muxer needs two PES packets in order to write the first one
+
+			err = w.WriteH264(track, 0, 0, [][]byte{
+				test.FormatH264.SPS,
+				test.FormatH264.PPS,
+				{5, 1}, // IDR
+			})
+			require.NoError(t, err)
+
+			err = w.WriteH264(track, 0, 0, [][]byte{
+				{5, 2}, // IDR
+			})
+			require.NoError(t, err)
+
+			err = bw.Flush()
+			require.NoError(t, err)
+
+			select {
+			case <-published:
+			case <-time.After(5 * time.Second):
+				t.Fatal("publisher was not added")
+			}
+
+			srtConf = srt.DefaultConfig()
+			address, err = srtConf.UnmarshalURL("srt://127.0.0.1:8890?streamid=read:teststream")
+			require.NoError(t, err)
+			err = srtConf.Validate()
+			require.NoError(t, err)
+
+			reader, err := srt.Dial("srt", address, srtConf)
+			require.NoError(t, err)
+			defer reader.Close()
+
+			require.Eventually(t, func() bool {
+				list, err2 := s.APIConnsList()
+				return err2 == nil &&
+					len(list.Items) == 2 &&
+					list.Items[0].State == defs.APISRTConnStatePublish &&
+					list.Items[1].State == defs.APISRTConnStateRead
+			}, 5*time.Second, 10*time.Millisecond)
+
+			list, err := s.APIConnsList()
+			require.NoError(t, err)
+
+			require.Equal(t, ca.publisher, list.Items[0].MsReceiveTsbPdDelay)
+			require.Equal(t, ca.reader, list.Items[1].MsReceiveTsbPdDelay)
+			require.Equal(t, ca.reader, list.Items[1].MsSendTsbPdDelay)
+		})
+	}
 }
 
 // listenerUDPConn extracts the underlying *net.UDPConn from a gosrt.Listener
