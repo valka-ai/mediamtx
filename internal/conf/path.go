@@ -257,10 +257,11 @@ type Path struct {
 	ReadIPs     *IPNetworks `json:"readIPs,omitempty" deprecated:"true"`
 
 	// Publisher source
-	OverridePublisher        bool   `json:"overridePublisher"`
-	DisablePublisherOverride *bool  `json:"disablePublisherOverride,omitempty" deprecated:"true"`
-	SRTPublishPassphrase     string `json:"srtPublishPassphrase"`
-	RTSPDemuxMpegts          bool   `json:"rtspDemuxMpegts"`
+	OverridePublisher        bool     `json:"overridePublisher"`
+	DisablePublisherOverride *bool    `json:"disablePublisherOverride,omitempty" deprecated:"true"`
+	SRTPublishPassphrase     string   `json:"srtPublishPassphrase"`
+	SRTPublishMinLatency     Duration `json:"srtPublishMinLatency"`
+	RTSPDemuxMpegts          bool     `json:"rtspDemuxMpegts"`
 
 	// RTSP source
 	RTSPTransport          RTSPTransport  `json:"rtspTransport"`
@@ -475,6 +476,10 @@ func (pconf *Path) validate(
 		return fmt.Errorf("'srtPublishPassphase' can only be used when source is 'publisher'")
 	}
 
+	if pconf.SRTPublishMinLatency != 0 && pconf.Source != "publisher" {
+		return fmt.Errorf("'srtPublishMinLatency' can only be used when source is 'publisher'")
+	}
+
 	if pconf.Source != "redirect" && pconf.SourceRedirect != "" {
 		return fmt.Errorf("'sourceRedirect' is useless when source is not 'redirect'")
 	}
@@ -509,6 +514,11 @@ func (pconf *Path) validate(
 			if err != nil {
 				return fmt.Errorf("invalid 'srtPublishPassphrase': %w", err)
 			}
+		}
+
+		// SRT carries the latency as 16-bit milliseconds.
+		if pconf.SRTPublishMinLatency < 0 || pconf.SRTPublishMinLatency > Duration(65535*time.Millisecond) {
+			return fmt.Errorf("'srtPublishMinLatency' must be between 0 and 65535ms")
 		}
 
 	case strings.HasPrefix(pconf.Source, "rtsp://") ||

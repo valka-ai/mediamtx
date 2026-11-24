@@ -594,6 +594,28 @@ func TestConfErrors(t *testing.T) {
 			`invalid 'srtPublishPassphrase': must be between 10 and 79 characters`,
 		},
 		{
+			"invalid srt publish min latency",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    srtPublishMinLatency: 65536ms\n",
+			"'srtPublishMinLatency' must be between 0 and 65535ms",
+		},
+		{
+			"negative srt publish min latency",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    srtPublishMinLatency: -1ms\n",
+			"'srtPublishMinLatency' must be between 0 and 65535ms",
+		},
+		{
+			"srt publish min latency without publisher",
+			"paths:\n" +
+				"  mypath:\n" +
+				"    source: rtsp://127.0.0.1:8554/mypath\n" +
+				"    srtPublishMinLatency: 500ms\n",
+			"'srtPublishMinLatency' can only be used when source is 'publisher'",
+		},
+		{
 			"invalid srt read passphrase",
 			"paths:\n" +
 				"  mypath:\n" +
@@ -1154,6 +1176,24 @@ func TestConfErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConfSRTPublishMinLatency(t *testing.T) {
+	t.Setenv("MTX_PUBLISHERCLAIMHTTPADDRESS", "http://127.0.0.1:9102/claim")
+
+	tmpf := createTempFile(t, []byte("paths:\n"+
+		"  unset:\n"+
+		"  raised:\n"+
+		"    srtPublishMinLatency: 500ms\n"+
+		"  highest:\n"+
+		"    srtPublishMinLatency: 65535ms\n"))
+
+	cfg, _, err := conf.Load(tmpf, nil, nil)
+	require.NoError(t, err)
+
+	require.Equal(t, conf.Duration(0), cfg.Paths["unset"].SRTPublishMinLatency)
+	require.Equal(t, conf.Duration(500*time.Millisecond), cfg.Paths["raised"].SRTPublishMinLatency)
+	require.Equal(t, conf.Duration(65535*time.Millisecond), cfg.Paths["highest"].SRTPublishMinLatency)
 }
 
 func TestDeprecatedAvailabilityHooks(t *testing.T) {

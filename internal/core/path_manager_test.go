@@ -1,6 +1,8 @@
 package core
 
 import (
+	"bufio"
+	"encoding/json"
 	"net/http"
 	"regexp"
 	"testing"
@@ -8,6 +10,9 @@ import (
 
 	"github.com/bluenviron/gortsplib/v5"
 	"github.com/bluenviron/gortsplib/v5/pkg/description"
+	"github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts"
+	tscodecs "github.com/bluenviron/mediacommon/v2/pkg/formats/mpegts/codecs"
+	srt "github.com/datarhei/gosrt"
 	"github.com/pion/rtp"
 	"github.com/stretchr/testify/require"
 
@@ -246,4 +251,117 @@ func TestPathManagerConfigHotReload(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "undefined_stream", pathData.Name)
 	require.Equal(t, "all", pathData.ConfName)
+}
+
+func TestPathManagerConfigHotReloadSRTPublishMinLatency(t *testing.T) {
+	p, ok := newInstance(t, "api: yes\n"+
+		"paths:\n"+
+		"  test:\n"+
+		"    srtPublishMinLatency: 200ms\n")
+	require.Equal(t, true, ok)
+	defer p.Close()
+
+	tr := &http.Transport{}
+	defer tr.CloseIdleConnections()
+	hc := &http.Client{Transport: tr}
+
+	type apiPath struct {
+		Online bool                `json:"online"`
+		Source *defs.APIPathSource `json:"source"`
+	}
+
+	type apiSRTConn struct {
+		State               defs.APISRTConnState `json:"state"`
+		MsReceiveTsbPdDelay uint64               `json:"msReceiveTsbPdDelay"`
+	}
+
+	// get is httpRequest without failing the test, to poll with.
+	get := func(ur string, out any) bool {
+		res, err := hc.Get(ur)
+		if err != nil {
+			return false
+		}
+		defer res.Body.Close()
+		return res.StatusCode == http.StatusOK && json.NewDecoder(res.Body).Decode(out) == nil
+	}
+
+	publish := func() srt.Conn {
+		srtConf := srt.DefaultConfig()
+		address, err := srtConf.UnmarshalURL("srt://localhost:8890?streamid=publish:test")
+		require.NoError(t, err)
+		err = srtConf.Validate()
+		require.NoError(t, err)
+
+		publisher, err := srt.Dial("srt", address, srtConf)
+		require.NoError(t, err)
+
+		track := &mpegts.Track{
+			Codec: &tscodecs.H264{},
+		}
+
+		bw := bufio.NewWriter(publisher)
+		w := &mpegts.Writer{W: bw, Tracks: []*mpegts.Track{track}}
+		err = w.Initialize()
+		require.NoError(t, err)
+
+		// the MPEG-TS muxer needs two PES packets in order to write the first one
+		for i := range 2 {
+			err = w.WriteH264(track, 0, 0, [][]byte{
+				test.FormatH264.SPS,
+				test.FormatH264.PPS,
+				{5, byte(i + 1)}, // IDR
+			})
+			require.NoError(t, err)
+		}
+
+		err = bw.Flush()
+		require.NoError(t, err)
+
+		return publisher
+	}
+
+	// waitPublisher waits for a publisher other than prev and returns the ID of its connection.
+	waitPublisher := func(prev string) string {
+		require.Eventually(t, func() bool {
+			var pa apiPath
+			return get("http://localhost:9997/v3/paths/get/test", &pa) &&
+				pa.Online && pa.Source != nil && pa.Source.ID != prev
+		}, 5*time.Second, 20*time.Millisecond)
+
+		var pa apiPath
+		httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/get/test", nil, &pa)
+		require.Equal(t, defs.APIPathSourceTypeSRTConn, pa.Source.Type)
+		return pa.Source.ID
+	}
+
+	publisher1 := publish()
+	defer publisher1.Close()
+	conn1 := waitPublisher("")
+
+	var conn apiSRTConn
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/srtconns/get/"+conn1, nil, &conn)
+	require.Equal(t, uint64(200), conn.MsReceiveTsbPdDelay)
+
+	httpRequest(t, hc, http.MethodPatch, "http://localhost:9997/v3/config/paths/patch/test",
+		map[string]any{"srtPublishMinLatency": "300ms"}, nil)
+
+	// the path manager has received the new configuration when the PATCH returns,
+	// and it handles this request after it: a recreated path would have no publisher.
+	var pa apiPath
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/paths/get/test", nil, &pa)
+	require.True(t, pa.Online)
+	require.Equal(t, conn1, pa.Source.ID)
+
+	// the latency of a connection is set by its handshake, so this one keeps 200ms.
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/srtconns/get/"+conn1, nil, &conn)
+	require.Equal(t, defs.APISRTConnStatePublish, conn.State)
+	require.Equal(t, uint64(200), conn.MsReceiveTsbPdDelay)
+
+	// the next publisher gets the new value.
+	publisher2 := publish()
+	defer publisher2.Close()
+	conn2 := waitPublisher(conn1)
+
+	httpRequest(t, hc, http.MethodGet, "http://localhost:9997/v3/srtconns/get/"+conn2, nil, &conn)
+	require.Equal(t, uint64(300), conn.MsReceiveTsbPdDelay)
 }

@@ -49,6 +49,7 @@ type conn struct {
 	readTimeout               conf.Duration
 	writeTimeout              conf.Duration
 	udpMaxPayloadSize         int
+	minLatency                conf.Duration
 	connReq                   srt.ConnRequest
 	runOnConnect              string
 	runOnConnectRestart       bool
@@ -206,6 +207,10 @@ func (c *conn) runPublish(errGroupCtx context.Context, errGroup *errgroup.Group,
 		c.connReq.Reject(srt.REJ_PEER)
 		return err
 	}
+
+	// a path can raise the server-wide minimum latency for its publishers, but not lower it.
+	// The latency the client requests still wins when it is greater.
+	c.connReq.SetReceiverLatency(time.Duration(max(c.minLatency, res1.Conf.SRTPublishMinLatency)))
 
 	sconn, err := c.connReq.Accept()
 	if err != nil {
