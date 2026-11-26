@@ -187,6 +187,99 @@ func TestServerPublishExpiration(t *testing.T) {
 	}, 3*time.Second, 20*time.Millisecond)
 }
 
+func TestServerPublishReadTimeout(t *testing.T) {
+	published := make(chan struct{})
+
+	pathManager := &test.PathManager{
+		FindPathConfImpl: func(_ defs.PathFindPathConfReq) (*defs.PathFindPathConfRes, error) {
+			return &defs.PathFindPathConfRes{
+				Conf:    &conf.Path{},
+				AuthRes: &auth.Result{},
+			}, nil
+		},
+		AddPublisherImpl: func(req defs.PathAddPublisherReq) (*defs.PathAddPublisherRes, error) {
+			strm := &stream.Stream{
+				OrigDesc:          req.Desc,
+				WriteQueueSize:    512,
+				RTPMaxPayloadSize: 1450,
+				Parent:            test.NilLogger,
+			}
+			err := strm.Initialize()
+			require.NoError(t, err)
+
+			subStream := &stream.SubStream{
+				Stream:        strm,
+				UseRTPPackets: false,
+			}
+			err = subStream.Initialize()
+			require.NoError(t, err)
+
+			close(published)
+			return &defs.PathAddPublisherRes{Path: &dummyPath{}, SubStream: subStream}, nil
+		},
+	}
+
+	// readTimeout bounds each read, not the connection:
+	// a publisher that keeps sending must outlive it.
+	s := &Server{
+		Address:           "127.0.0.1:8890",
+		ReadTimeout:       conf.Duration(1 * time.Second),
+		WriteTimeout:      conf.Duration(10 * time.Second),
+		UDPMaxPayloadSize: 1472,
+		PathManager:       pathManager,
+		Parent:            test.NilLogger,
+	}
+	err := s.Initialize()
+	require.NoError(t, err)
+	defer s.Close()
+
+	srtConf := srt.DefaultConfig()
+	address, err := srtConf.UnmarshalURL("srt://127.0.0.1:8890?streamid=publish:teststream")
+	require.NoError(t, err)
+	err = srtConf.Validate()
+	require.NoError(t, err)
+
+	publisher, err := srt.Dial("srt", address, srtConf)
+	require.NoError(t, err)
+	defer publisher.Close()
+
+	track := &mpegts.Track{
+		Codec: &tscodecs.H264{},
+	}
+
+	bw := bufio.NewWriter(publisher)
+	w := &mpegts.Writer{W: bw, Tracks: []*mpegts.Track{track}}
+	err = w.Initialize()
+	require.NoError(t, err)
+
+	start := time.Now()
+
+	for i := 0; time.Since(start) < 5*time.Duration(s.ReadTimeout)/2; i++ {
+		err = w.WriteH264(track, int64(i)*3000, int64(i)*3000, [][]byte{
+			test.FormatH264.SPS,
+			test.FormatH264.PPS,
+			{5, 1}, // IDR
+		})
+		require.NoError(t, err)
+
+		err = bw.Flush()
+		require.NoError(t, err)
+
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	select {
+	case <-published:
+	default:
+		t.Fatal("publisher was not added")
+	}
+
+	list, err := s.APIConnsList()
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+	require.Equal(t, defs.APISRTConnStatePublish, list.Items[0].State)
+}
+
 func TestAuthError(t *testing.T) {
 	for _, ca := range []struct {
 		name string
